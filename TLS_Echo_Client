@@ -1,0 +1,140 @@
+
+# 1. Import modules for socket programming and TLS
+import socket
+import ssl
+import sys
+
+# 2. Server IP and port that the client connects to
+SERVER_IP = "10.0.0.235"
+SERVER_PORT = 8443
+SERVER_HOSTNAME = "localhost"
+# Must match the name in the server certificate
+
+CA_FILE = "server.crt"
+# Self signed certificate, so it is our trusted CA too
+
+BUFFER_SIZE = 1024
+
+def create_tls_context(ca_file):
+    #is the path to the certificate the client should trust.
+    """Create a client TLS context that verifies the server certificate."""
+    context = ssl.create_default_context(ssl.Purpose.SERVER_AUTH, cafile=ca_file)
+    #returns a new context with secure default settings.
+    #ssl.Purpose.SERVER_AUTH = "I am a client, and I want to check the server's identity."
+    #cafile=ca_file tells the client to trust the self-signed.
+
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    # create_default_context already sets:
+    #   check_hostname = True and verify_mode = CERT_REQUIRED
+    return context
+
+
+def send_and_receive(tls_socket, message):
+    """Send one message and return the server's reply."""
+    tls_socket.sendall(message.encode("utf-8"))
+    #Sockets bring bytes.
+    #sendall() sends all of the bytes. Keep sending until everything is gone.
+    reply = tls_socket.recv(BUFFER_SIZE)
+    #This waits for the server's response and reads up to BUFFER_SIZE bytes.
+    if not reply:
+        raise ConnectionError("Server closed the connection")
+    #This function raises an error with a clear message
+    return reply.decode("utf-8")
+    #This turns the bytes back into a normal string.
+
+
+def run_client():
+    tls_socket = None
+    try:
+        context = create_tls_context(CA_FILE)
+        # It loads the trusted certificate.
+
+        # Create the plain TCP socket
+        tcp_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        # sets a 10 second limit
+        tcp_socket.settimeout(10)
+
+        # 3. Wrap the TCP socket with the TLS context
+        tls_socket = context.wrap_socket(tcp_socket, server_hostname=SERVER_HOSTNAME)
+        # TLS handshake happens here
+        tls_socket.connect((SERVER_IP, SERVER_PORT))
+
+        #Show the security details
+        print(f"[*] Connected securely to {SERVER_IP}:{SERVER_PORT}")
+        print(f"    TLS version: {tls_socket.version()}, cipher: {tls_socket.cipher()[0]}")
+
+        # 4. Get user input (prompt) and send it
+        if len(sys.argv) > 1:
+            message = " ".join(sys.argv[1:])
+            # 5. Receive the response and shows it
+            print(f"Server reply: {send_and_receive(tls_socket, message)}")
+        else:
+            print("Type a message and press Enter. Type 'exit' to quit.")
+            while True:
+                message = input("You: ").strip()
+                if message.lower() == "exit":
+                    break
+                if not message:
+                    continue
+                print(f"Server reply: {send_and_receive(tls_socket, message)}")
+
+    # 6. Handle exceptions
+    except FileNotFoundError:
+    # is missing
+        print(f"[!] Trusted certificate '{CA_FILE}' not found.")
+    except ssl.SSLCertVerificationError as error:
+    # Certificate check failed (wrong certificate, expired, or hostname mismatch)
+        print(f"[!] Server certificate could not be verified: {error.verify_message}")
+    except ssl.SSLError as error:
+    # Any other TLS problem
+        print(f"[!] TLS error: {error}")
+    except ConnectionRefusedError:
+    # The server isn't running
+        print("[!] Connection refused. Is the server running?")
+    except socket.timeout:
+    # No response within 10 seconds
+        print("[!] Connection timed out.")
+    except (ConnectionError, OSError) as error:
+    # Other network problems including "Server closed the connection"
+        print(f"[!] Connection error: {error}")
+    except KeyboardInterrupt:
+        print("\n[*] Interrupted by user")
+
+    # 7. Close the TLS socket to release resources
+    finally:
+        if tls_socket is not None:
+            try:
+                tls_socket.shutdown(socket.SHUT_RDWR)
+                # Ends the TLS session
+            except OSError:
+                pass
+            tls_socket.close()
+            print("[*] TLS connection closed")
+
+
+if __name__ == "__main__":
+    run_client()
+
+#REFERENCES:
+# https://docs.python.org/3/library/ssl.html
+# https://mail.python.org/pipermail/python-checkins/2022-December/180622.html
+# https://docs.python.org/fr/dev/library/ssl.html
+# https://docs.python.org/3.3/library/socket.html
+# https://docs.python.org/3/library/socket.html
+# https://docs.python.org/3/builtins/exceptions.html
+# https://docs.python.org/3/library/socket.html
+# https://docs.python.org/3/library/ssl.html
+# https://docs.python.org/3/library/sys.html
+# https://docs.python.org/3/howto/sockets.html
+# https://docs.python.org/3/tutorial/errors.html
+
+# In preparing this project assignment, I used Claude AI as a tutor for specific tasks.
+# I used it to help me understand the assignment requirements, explain coding concepts,
+# guide me through writing and troubleshooting my code, and help me understand and
+# answer the written questions in the assignment documents. I also used it to check
+# my grammar. The tool helped me understand the project instructions more clearly and
+# saved me time and effort. I am aware that SAIT and my instructor have a strict AI
+# policy, so I made sure this assignment is my own work. I understand the limitations
+# of AI, and I carefully reviewed, tested, and edited all output so the final product
+# reflects my own understanding. I am also aware that AI tools can affect personal
+# learning, so I used Claude as a learning aid than a replacement for my own effort.
